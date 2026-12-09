@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>猜数字小游戏</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦊</text></svg>">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: linear-gradient(180deg, #6ea8ff 0%, #9f8bff 55%, #d3a5ff 100%);
+    min-height: 100svh; overflow-x: hidden;
+    display: flex; flex-direction: column; align-items: center;
+    padding: max(12px, env(safe-area-inset-top)) 16px 24px;
+  }
+
+  /* ── 背景装饰：飘动的云与闪烁的星星 ── */
+  .sky { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+  .cloud {
+    position: absolute; background: rgba(255,255,255,.75); border-radius: 999px;
+    filter: blur(2px); animation: drift linear infinite;
+  }
+  .cloud::before, .cloud::after {
+    content: ""; position: absolute; background: inherit; border-radius: 50%;
+  }
+  .cloud::before { width: 55%; height: 150%; left: 12%; top: -55%; }
+  .cloud::after  { width: 40%; height: 120%; right: 14%; top: -40%; }
+  .c1 { width: 130px; height: 38px; top: 9%;  animation-duration: 46s; }
+  .c2 { width: 90px;  height: 30px; top: 26%; animation-duration: 60s; animation-delay: -20s; opacity:.6; }
+  .c3 { width: 170px; height: 46px; top: 62%; animation-duration: 74s; animation-delay: -40s; opacity:.5; }
+  @keyframes drift { from { left: -25%; } to { left: 105%; } }
+  .star { position: absolute; color: #fff; opacity:.8; animation: twinkle 2.6s ease-in-out infinite; }
+  @keyframes twinkle { 0%,100% { opacity:.15; transform: scale(.8);} 50% { opacity:.95; transform: scale(1.15);} }
+
+  /* ── 顶部标题与状态栏 ── */
+  header { position: relative; z-index: 2; width: 100%; max-width: 520px; text-align: center; }
+  h1 {
+    color: #fff; font-size: clamp(22px, 6vw, 30px); letter-spacing: 2px;
+    text-shadow: 0 3px 10px rgba(40,40,120,.35); margin-bottom: 10px;
+  }
+  .hud {
+    display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;
+  }
+  .hud span {
+    background: rgba(255,255,255,.28); backdrop-filter: blur(4px);
+    padding: 5px 12px; border-radius: 999px; font-size: 13px; color: #fff;
+  }
+  .hud b { color: #ffe97a; font-size: 15px; }
+
+  /* ── 舞台：气泡 + 角色 ── */
+  .scene { position: relative; z-index: 2; width: 100%; max-width: 520px; margin: 10px 0 6px; text-align: center; }
+  .bubble {
+    position: relative; display: inline-block; max-width: 92%;
+    background: #fff; border-radius: 18px; padding: 14px 18px;
+    font-size: clamp(15px, 4.2vw, 17px); color: #333; line-height: 1.55;
+    box-shadow: 0 6px 18px rgba(60,50,140,.22);
+    min-height: 3.2em; transform-origin: bottom center;
+  }
+  .bubble.pop { animation: pop .35s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes pop { 0% { transform: scale(.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  .bubble::after {
+    content: ""; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%);
+    border: 12px solid transparent; border-top-color: #fff; border-bottom: 0;
+  }
+  .mascot { margin-top: 26px; user-select: none; }
+  .mascot .body {
+    display: inline-block; font-size: clamp(70px, 20vw, 112px); line-height: 1;
+    filter: drop-shadow(0 10px 14px rgba(50,40,130,.3));
+  }
+  .mascot.idle  .body { animation: bounce 2.4s ease-in-out infinite; }
+  .mascot.think .body { animation: think .7s ease-in-out; }
+  .mascot.wrong .body { animation: shake .55s ease-in-out; }
+  .mascot.win   .body { animation: jump .65s ease-in-out infinite; }
+  @keyframes bounce { 0%,100% { transform: translateY(0);} 50% { transform: translateY(-10px);} }
+  @keyframes think  { 0%,100% { transform: rotate(0);} 25% { transform: rotate(-10deg);} 75% { transform: rotate(10deg);} }
+  @keyframes shake  { 0%,100% { transform: translateX(0);} 20% { transform: translateX(-12px);} 40% { transform: translateX(12px);} 60% { transform: translateX(-8px);} 80% { transform: translateX(8px);} }
+  @keyframes jump   { 0%,100% { transform: translateY(0) rotate(0);} 30% { transform: translateY(-26px) rotate(-6deg);} 60% { transform: translateY(0);} 80% { transform: translateY(-10px) rotate(6deg);} }
+
+  /* ── 猜测历史 ── */
+  .history {
+    position: relative; z-index: 2; width: 100%; max-width: 520px; min-height: 34px;
+    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0;
+  }
+  .chip {
+    font-size: 13px; padding: 4px 10px; border-radius: 999px; color: #fff;
+    animation: pop .3s ease; box-shadow: 0 2px 6px rgba(60,50,140,.2);
+  }
+  .chip.small { background: #2fb3a6; }  /* 小了，要往上猜 */
+  .chip.big   { background: #ff8a5c; }  /* 大了，要往下猜 */
+  .chip.ok    { background: #4caf50; }
+
+  /* ── 输入区 ── */
+  .controls {
+    position: relative; z-index: 2; width: 100%; max-width: 520px;
+    display: flex; gap: 10px; margin-top: 4px;
+  }
+  #guess {
+    flex: 1; min-width: 0; border: none; outline: none;
+    font-size: 18px; padding: 13px 16px; border-radius: 14px;
+    background: #fff; color: #333; box-shadow: 0 4px 12px rgba(60,50,140,.18);
+    appearance: none; -webkit-appearance: none; text-align: center;
+  }
+  #guess::-webkit-inner-spin-button, #guess::-webkit-outer-spin-button { -webkit-appearance: none; }
+  #guess.pulse { animation: pulse .4s ease; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 4px 12px rgba(60,50,140,.18);} 50% { box-shadow: 0 0 0 6px rgba(255,120,120,.55);} }
+  #btn {
+    border: none; cursor: pointer; font-size: 17px; font-weight: bold;
+    padding: 13px 26px; border-radius: 14px; color: #fff;
+    background: linear-gradient(135deg, #ff9a3d, #ff5e7e);
+    box-shadow: 0 5px 14px rgba(255,94,126,.4); transition: transform .12s;
+    font-family: inherit;
+  }
+  #btn:active { transform: scale(.93); }
+  #btn:disabled { filter: grayscale(.55); opacity: .8; cursor: default; }
+  #restart {
+    position: relative; z-index: 2; margin-top: 12px; border: 2px solid rgba(255,255,255,.7);
+    background: rgba(255,255,255,.18); color: #fff; font-size: 14px;
+    padding: 8px 20px; border-radius: 999px; cursor: pointer;
+    transition: background .15s; font-family: inherit;
+  }
+  #restart:hover { background: rgba(255,255,255,.32); }
+
+  /* ── 撒花 ── */
+  .confetti-piece {
+    position: fixed; top: -24px; z-index: 50; pointer-events: none;
+    animation: fall linear forwards;
+  }
+  @keyframes fall { to { transform: translateY(112vh) rotate(720deg); opacity: .85; } }
+
+  footer { position: relative; z-index: 2; margin-top: 14px; font-size: 12px; color: rgba(255,255,255,.85); }
+</style>
+</head>
+<body>
+  <div class="sky" id="sky"></div>
+
+  <header>
+    <h1>🎮 猜数字小游戏</h1>
+    <div class="hud">
+      <span>范围 <b id="lo">1</b> ~ <b id="hi">1000</b></span>
+      <span>已猜 <b id="count">0</b> 次</span>
+      <span>最佳纪录 <b id="best">--</b> 次</span>
+    </div>
+  </header>
+
+  <div class="scene">
+    <div class="bubble pop" id="bubble" aria-live="polite"><span id="bubbleText"></span></div>
+    <div class="mascot idle" id="mascot"><div class="body">🦊</div></div>
+  </div>
+
+  <div class="history" id="history"></div>
+
+  <div class="controls">
+    <input id="guess" type="number" inputmode="numeric" min="1" max="1000"
+           placeholder="输入 1 ~ 1000 的整数" autocomplete="off">
+    <button id="btn">猜！</button>
+  </div>
+  <button id="restart">🔄 再玩一局</button>
+
+  <footer>小狐狸心里想着一个 1~1000 的整数，看看你几次能猜中！</footer>
+
+<script>
+(function () {
+  "use strict";
+  var LO = 1, HI = 1000;
+  var state = { secret: 0, lo: LO, hi: HI, count: 0, over: false, greetIdx: 0 };
+
+  var el = function (id) { return document.getElementById(id); };
+  var mascot = el("mascot"), bubble = el("bubble"), bubbleText = el("bubbleText");
+  var inp = el("guess"), btn = el("btn");
+
+  /* 本地存储：微信内置浏览器 / 隐私模式下可能被禁用并抛异常，包一层保证游戏照常运行 */
+  var store = {
+    get: function (key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } },
+    set: function (key, val) { try { window.localStorage.setItem(key, val); } catch (e) {} }
+  };
+
+  /* ── 台词库 ── */
+  var HELLO = [
+    "嗨！我悄悄想了一个 1~1000 的整数，你能猜到吗？",
+    "又来啦？我换了个新数字，还是 1~1000 之内哦～",
+    "老规矩：1~1000，猜中有奖（口头上的）！"
+  ];
+  var BIG = ["大了大了！往小了猜 👇", "哈哈哈，太大了，往下压一点～", "太高啦！天上可没有这个数字 👇"];
+  var SMALL = ["小了小了！往大了猜 👆", "哎呀，太小啦，再大一点～", "不够不够，往上冲 👆"];
+  var HOT = "🔥好烫好烫，非常接近了！";
+  var OK = ["哇，对了！！答案就是 {s}，你一共猜了 {n} 次 🎉", "Bingo！就是 {s}！只用了 {n} 次，厉害呀 🎉", "猜中啦！{s}！{n} 次搞定，掌声在哪里 🎉"];
+  var FIRST_TRY = "第一次就猜中？！请收下我的膝盖 🙇";
+  var ERR = ["别闹，要 1~1000 之间的整数哦 😤", "这个数字不合法啦，重新输入 1~1000！"];
+  var AGAIN = ["游戏已经结束啦，点「再玩一局」继续～"];
+
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+  /* ── 打字机气泡 ── */
+  var twTimer = null;
+  function say(msg, mood, holdMood) {
+    mascot.className = "mascot " + (mood || "idle");
+    if (mood === "wrong" && !holdMood) {
+      setTimeout(function () { if (!state.over) mascot.className = "mascot idle"; }, 650);
+    }
+    bubble.classList.remove("pop"); void bubble.offsetWidth; bubble.classList.add("pop");
+    if (twTimer) clearInterval(twTimer);
+    var i = 0;
+    bubbleText.textContent = "";
+    twTimer = setInterval(function () {
+      i++;
+      bubbleText.textContent = msg.slice(0, i);
+      if (i >= msg.length) { clearInterval(twTimer); twTimer = null; }
+    }, 28);
+  }
+
+  /* ── 状态栏 ── */
+  function updateHud() {
+    el("lo").textContent = state.lo;
+    el("hi").textContent = state.hi;
+    el("count").textContent = state.count;
+    var best = store.get("guess-best");
+    el("best").textContent = best ? best : "--";
+  }
+
+  /* ── 历史记录小纸条 ── */
+  function addChip(g, type) {
+    var chip = document.createElement("span");
+    chip.className = "chip " + type;
+    chip.textContent = g + (type === "small" ? " ↑小了" : type === "big" ? " ↓大了" : " ✓对了");
+    el("history").appendChild(chip);
+  }
+
+  /* ── 撒花动画 ── */
+  function confetti() {
+    var colors = ["#ff5e7e", "#ffd93d", "#6ee7ff", "#b78bff", "#7bed9f", "#ff9a3d"];
+    for (var i = 0; i < 60; i++) {
+      var p = document.createElement("div");
+      p.className = "confetti-piece";
+      p.style.left = Math.random() * 100 + "vw";
+      p.style.width = 6 + Math.random() * 7 + "px";
+      p.style.height = 10 + Math.random() * 8 + "px";
+      p.style.background = colors[i % colors.length];
+      p.style.borderRadius = Math.random() > 0.5 ? "50%" : "2px";
+      p.style.animationDuration = 1.8 + Math.random() * 1.6 + "s";
+      p.style.animationDelay = Math.random() * 0.5 + "s";
+      p.style.transform = "rotate(" + Math.random() * 360 + "deg)";
+      document.body.appendChild(p);
+      setTimeout(function (node) { return function () { node.remove(); }; }(p), 4200);
+    }
+  }
+
+  /* ── 核心逻辑 ── */
+  function onGuess() {
+    if (state.over) { say(pick(AGAIN), "think"); return; }
+    var raw = inp.value.trim();
+    var g = Number(raw);
+    if (!raw || !Number.isInteger(g) || g < LO || g > HI) {
+      inp.classList.remove("pulse"); void inp.offsetWidth; inp.classList.add("pulse");
+      say(pick(ERR), "wrong");
+      return;
+    }
+    inp.value = "";
+    state.count++;
+    updateHud();
+
+    if (g === state.secret) { addChip(g, "ok"); win(); return; }
+
+    if (g > state.secret) {
+      state.hi = Math.min(state.hi, g - 1);
+      addChip(g, "big");
+      var msgBig = pick(BIG);
+      say((Math.abs(g - state.secret) <= 10 ? HOT : "") + msgBig + "（现在范围：" + state.lo + "~" + state.hi + "）", "wrong");
+    } else {
+      state.lo = Math.max(state.lo, g + 1);
+      addChip(g, "small");
+      var msgSmall = pick(SMALL);
+      say((Math.abs(g - state.secret) <= 10 ? HOT : "") + msgSmall + "（现在范围：" + state.lo + "~" + state.hi + "）", "wrong");
+    }
+    inp.focus();
+  }
+
+  function win() {
+    state.over = true;
+    var best = Number(store.get("guess-best")) || Infinity;
+    if (state.count < best) {
+      store.set("guess-best", state.count);
+      say("新纪录！！" + (state.count === 1 ? FIRST_TRY : pick(OK).replace("{s}", state.secret).replace("{n}", state.count)) + " 🏆", "win", true);
+    } else {
+      say(state.count === 1 ? FIRST_TRY : pick(OK).replace("{s}", state.secret).replace("{n}", state.count), "win", true);
+    }
+    updateHud();
+    confetti();
+    inp.disabled = true;
+    btn.disabled = true;
+    btn.textContent = "🎉 已猜中";
+  }
+
+  function restart() {
+    state.secret = LO + Math.floor(Math.random() * (HI - LO + 1));
+    state.lo = LO; state.hi = HI; state.count = 0; state.over = false;
+    el("history").innerHTML = "";
+    inp.disabled = false;
+    btn.disabled = false;
+    btn.textContent = "猜！";
+    updateHud();
+    say(HELLO[state.greetIdx++ % HELLO.length], "think");
+    inp.focus();
+  }
+
+  /* ── 背景装饰 ── */
+  (function decorate() {
+    var sky = el("sky");
+    [["c1", "cloud c1"], ["c2", "cloud c2"], ["c3", "cloud c3"]].forEach(function (c) {
+      var d = document.createElement("div");
+      d.className = c[1];
+      sky.appendChild(d);
+    });
+    var glyphs = ["✦", "✧", "⋆", "✦", "✧", "⋆"];
+    for (var i = 0; i < glyphs.length; i++) {
+      var s = document.createElement("span");
+      s.className = "star";
+      s.textContent = glyphs[i];
+      s.style.left = (5 + Math.random() * 90) + "%";
+      s.style.top = (4 + Math.random() * 50) + "%";
+      s.style.fontSize = 10 + Math.random() * 12 + "px";
+      s.style.animationDelay = Math.random() * 2 + "s";
+      sky.appendChild(s);
+    }
+  })();
+
+  /* ── 事件绑定 ── */
+  btn.addEventListener("click", onGuess);
+  el("restart").addEventListener("click", restart);
+  inp.addEventListener("keydown", function (e) { if (e.key === "Enter") onGuess(); });
+
+  /* ── 开局 ── */
+  restart();
+})();
+</script>
+</body>
+</html>
